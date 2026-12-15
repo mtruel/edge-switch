@@ -1,4 +1,6 @@
 @echo off
+rem SPDX-License-Identifier: GPL-3.0-or-later
+rem Copyright (C) 2026 Mathias Truel
 rem Installe Edge Switch pour l'utilisateur courant et le lance au demarrage de Windows.
 rem Strategies essayees dans l'ordre : 1. uv   2. py (lanceur Python)   3. python
 setlocal

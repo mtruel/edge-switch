@@ -1,4 +1,6 @@
 #!/usr/bin/env bash
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Mathias Truel
 # Installe l'extension GNOME Edge Switch pour l'utilisateur courant.
 set -euo pipefail
 uuid="edge-switch@mtruel.github.io"

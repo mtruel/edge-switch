@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mathias Truel
 // Fenêtre de réglages : Extensions > Edge Switch, ou `gnome-extensions prefs edge-switch@mtruel.github.io`.
 import Adw from 'gi://Adw';
 import Gtk from 'gi://Gtk';

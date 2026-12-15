@@ -1,3 +1,5 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Mathias Truel
 // Edge Switch : un bord de l'écran -> la souris Logitech passe sur un autre canal Easy-Switch.
 // Réglages (bord, canal, délai, capture du clavier) : prefs.js.
 import GLib from 'gi://GLib';

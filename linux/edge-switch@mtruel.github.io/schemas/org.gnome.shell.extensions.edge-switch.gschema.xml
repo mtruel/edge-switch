@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
+<!-- SPDX-License-Identifier: GPL-3.0-or-later -->
+<!-- Copyright (C) 2026 Mathias Truel -->
 <schemalist>
   <schema id="org.gnome.shell.extensions.edge-switch" path="/org/gnome/shell/extensions/edge-switch/">
     <key name="edge" type="s">

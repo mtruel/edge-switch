@@ -1,3 +1,5 @@
+# SPDX-License-Identifier: GPL-3.0-or-later
+# Copyright (C) 2026 Mathias Truel
 # /// script
 # requires-python = ">=3.9"
 # dependencies = ["hidapi"]
