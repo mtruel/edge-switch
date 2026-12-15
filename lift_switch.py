@@ -12,10 +12,12 @@ bouton Easy-Switch sous la souris.
   Windows : `uv run lift_switch.py ...` (hidapi installé tout seul), ou `pip install hidapi` puis `py`.
 
 Usage :
-  lift_switch.py 2          bascule vers le canal 2
-  lift_switch.py --probe    affiche la souris trouvée et le canal actuel, sans rien changer
+  lift_switch.py 2                 bascule vers le canal 2
+  lift_switch.py --probe           affiche la souris trouvée et le canal actuel, sans rien changer
+  lift_switch.py --name MX 2       ne retient que la souris dont le nom contient « MX »
 
-Variable d'environnement LIFT_NAME : morceau du nom de la souris (défaut : "LIFT").
+Sans --name, la première souris Logitech (ou trackball / pavé tactile) qui a Easy-Switch
+est retenue. Les claviers sont ignorés, même branchés sur le même récepteur.
 """
 import json
 import os
@@ -24,7 +26,6 @@ import time
 
 LOGI_VID = 0x046D
 RECEIVER_PIDS = {0xC548, 0xC52B, 0xC532, 0xC534, 0xC539, 0xC53F, 0xC547}
-NAME_MATCH = os.environ.get("LIFT_NAME", "LIFT").lower()
 
 REPORT_SHORT = 0x10
 REPORT_LONG = 0x11
@@ -33,9 +34,15 @@ FEAT_NAME = 0x0005
 FEAT_CHANGE_HOST = 0x1814
 BT_DEVIDX = 0xFF
 
-CACHE_FILE = os.path.join(
-    os.environ.get("LOCALAPPDATA") or os.path.expanduser("~/.cache"), "lift_switch.json"
-)
+# Types renvoyés par la feature DEVICE NAME (0x0005), fonction getDeviceType.
+POINTING_TYPES = {3: "souris", 4: "pavé tactile", 5: "trackball"}
+
+if os.environ.get("LOCALAPPDATA"):  # Windows
+    CACHE_FILE = os.path.join(os.environ["LOCALAPPDATA"], "edge-switch", "lift_switch.json")
+else:
+    CACHE_FILE = os.path.join(
+        os.environ.get("XDG_CACHE_HOME") or os.path.expanduser("~/.cache"),
+        "edge-switch", "lift_switch.json")
 
 
 class HidppError(Exception):
@@ -176,6 +183,11 @@ def device_name(t, devidx, timeout_ms=400):
     return name.decode("utf-8", "replace")
 
 
+def device_type(t, devidx):
+    idx = feature_index(t, devidx, FEAT_NAME)
+    return request(t, devidx, idx, 2)[0]  # getDeviceType
+
+
 def _load_cached_idx():
     try:
         with open(CACHE_FILE) as f:
@@ -193,8 +205,13 @@ def _save_cached_idx(devidx):
         pass
 
 
-def find_mouse():
-    """Retourne (transport ouvert, devidx, nom) pour la souris dont le nom contient NAME_MATCH."""
+def find_mouse(name_filter=None):
+    """Retourne (transport ouvert, devidx, nom) de la souris à piloter.
+
+    Avec name_filter : le premier périphérique dont le nom le contient.
+    Sinon : le premier périphérique de pointage (souris, trackball, pavé) qui a Easy-Switch.
+    """
+    wanted = (name_filter or "").strip().lower()
     cached = _load_cached_idx()
     errors = []
     for cls, path, indices in _candidates():
@@ -208,16 +225,26 @@ def find_mouse():
         for devidx in indices:
             try:
                 name = device_name(t, devidx, timeout_ms=250)
+                if wanted:
+                    ok = wanted in name.lower()
+                    why = "nom différent"
+                else:
+                    ok = device_type(t, devidx) in POINTING_TYPES
+                    why = "pas une souris"
+                if ok:
+                    feature_index(t, devidx, FEAT_CHANGE_HOST)  # Easy-Switch obligatoire
             except Exception as e:
                 errors.append(f"{path}#{devidx}: {e}")
                 continue
-            if NAME_MATCH in name.lower():
+            if ok:
                 if devidx != BT_DEVIDX:
                     _save_cached_idx(devidx)
                 return t, devidx, name
+            errors.append(f"{path}#{devidx}: {name} ({why})")
         t.close()
+    what = f"« {name_filter} »" if wanted else "Logitech avec Easy-Switch"
     detail = "\n  ".join(errors) or "aucune interface Logitech HID++ trouvée"
-    raise RuntimeError(f"souris « {NAME_MATCH} » introuvable :\n  {detail}")
+    raise RuntimeError(f"souris {what} introuvable :\n  {detail}")
 
 
 def host_info(t, devidx):
@@ -226,9 +253,9 @@ def host_info(t, devidx):
     return idx, r[0], r[1]
 
 
-def switch(channel):
+def switch(channel, name_filter=None):
     """Bascule vers le canal 1..3. Retourne un message."""
-    t, devidx, name = find_mouse()
+    t, devidx, name = find_mouse(name_filter)
     try:
         idx, nb, cur = host_info(t, devidx)
         if not 1 <= channel <= nb:
@@ -242,8 +269,8 @@ def switch(channel):
         t.close()
 
 
-def probe():
-    t, devidx, name = find_mouse()
+def probe(name_filter=None):
+    t, devidx, name = find_mouse(name_filter)
     try:
         idx, nb, cur = host_info(t, devidx)
         via = "Bluetooth" if devidx == BT_DEVIDX else f"récepteur, emplacement {devidx}"
@@ -253,11 +280,18 @@ def probe():
 
 
 def main(argv):
-    if len(argv) != 2 or argv[1] in ("-h", "--help"):
+    args = argv[1:]
+    name_filter = None
+    if len(args) >= 2 and args[0] == "--name":
+        name_filter, args = args[1], args[2:]
+    if len(args) != 1 or args[0] in ("-h", "--help"):
         print(__doc__)
         return 2
     try:
-        print(probe() if argv[1] == "--probe" else switch(int(argv[1])))
+        if args[0] == "--probe":
+            print(probe(name_filter))
+        else:
+            print(switch(int(args[0]), name_filter))
         return 0
     except Exception as e:
         print(f"lift_switch : {e}", file=sys.stderr)

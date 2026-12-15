@@ -17,7 +17,7 @@ Default setup (you can change it in the settings):
 
 ## Requirements
 
-- A Logitech mouse with Easy-Switch, connected over Bluetooth or through a Bolt/Unifying receiver. Tested with a Lift.
+- A Logitech mouse with Easy-Switch (mouse, trackball or touchpad), connected over Bluetooth or through a Bolt/Unifying receiver. Tested with a Lift.
 - **Linux:** GNOME Shell 45 or later (Wayland or X11) and Python 3.
 - **Windows:** [uv](https://docs.astral.sh/uv/) (recommended, no admin rights needed) or Python 3.
 
@@ -29,11 +29,7 @@ Default setup (you can change it in the settings):
 ./linux/install.sh
 ```
 
-Then log out and back in, and run:
-
-```bash
-gnome-extensions enable edge-switch@local
-```
+It installs and enables the extension. Log out and back in to load it.
 
 **Windows**
 
@@ -43,14 +39,17 @@ To check that the mouse is detected, without switching anything:
 
 ```bash
 python3 lift_switch.py --probe          # Windows: uv run lift_switch.py --probe
+python3 lift_switch.py --name MX --probe # only a mouse whose name contains "MX"
 ```
 
 ## Settings
 
-- **Linux:** in the Extensions app, open Edge Switch > ⚙. Or run `gnome-extensions prefs edge-switch@local`.
+- **Linux:** in the Extensions app, open Edge Switch > ⚙. Or run `gnome-extensions prefs edge-switch@mtruel.github.io`.
 - **Windows:** in the Start menu, open *Edge Switch - Reglages*. If the shortcut isn't there, run `%LOCALAPPDATA%\edge-switch\reglages.cmd`.
 
 You can set the edge (left, right, top or bottom), the other computer's channel, the delay before switching, and keystroke capture.
+
+By default, the first Logitech mouse with Easy-Switch is used. Keyboards are ignored, even on the same receiver. If you have several Logitech mice, enter part of the right one's name in **Nom de la souris** (mouse name, for example `MX`). The **Tester** button shows which mouse is found.
 
 ## Keystroke capture
 

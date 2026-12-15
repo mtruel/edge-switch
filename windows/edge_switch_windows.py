@@ -38,6 +38,7 @@ DEFAULTS = {
     "target_channel": 2,      # canal Easy-Switch de l'autre PC
     "dwell_ms": 250,          # temps collé au bord avant de basculer
     "capture_keyboard": True, # frappe envoyée dans une petite fenêtre quand la souris est partie
+    "mouse_name": "",         # morceau du nom de la souris ; vide = première souris Logitech avec Easy-Switch
 }
 EDGES = [("left", "Gauche"), ("right", "Droite"), ("top", "Haut"), ("bottom", "Bas")]
 
@@ -350,7 +351,7 @@ class Service:
         self.blocked = True
         self.cooldown_until = now + COOLDOWN_S
         try:
-            result = lift_switch.switch(int(self.cfg["target_channel"]))
+            result = lift_switch.switch(int(self.cfg["target_channel"]), self.cfg["mouse_name"] or None)
         except Exception as e:
             logging.warning("échec : %s", e)
             return
@@ -385,25 +386,31 @@ def settings_window():
     dwell = tk.IntVar(value=cfg["dwell_ms"])
     ttk.Spinbox(frm, from_=50, to=2000, increment=50, width=7, textvariable=dwell).grid(column=1, row=4, sticky="w", pady=(6, 0))
 
-    ttk.Separator(frm).grid(column=0, row=5, columnspan=4, sticky="ew", pady=12)
-    ttk.Label(frm, text="Clavier", font=("Segoe UI", 10, "bold")).grid(column=0, row=6, columnspan=4, sticky="w")
+    ttk.Label(frm, text="Nom de la souris :").grid(column=0, row=5, sticky="w", pady=(6, 0))
+    mouse_name = tk.StringVar(value=cfg["mouse_name"])
+    ttk.Entry(frm, width=24, textvariable=mouse_name).grid(column=1, row=5, columnspan=3, sticky="w", pady=(6, 0))
+    ttk.Label(frm, foreground="#666", text="Laisser vide : détection automatique.").grid(
+        column=1, row=6, columnspan=3, sticky="w")
+
+    ttk.Separator(frm).grid(column=0, row=7, columnspan=4, sticky="ew", pady=12)
+    ttk.Label(frm, text="Clavier", font=("Segoe UI", 10, "bold")).grid(column=0, row=8, columnspan=4, sticky="w")
     capture = tk.BooleanVar(value=cfg["capture_keyboard"])
     ttk.Checkbutton(frm, text="Capturer la frappe quand la souris est sur l'autre PC", variable=capture).grid(
-        column=0, row=7, columnspan=4, sticky="w", pady=(6, 0))
+        column=0, row=9, columnspan=4, sticky="w", pady=(6, 0))
     ttk.Label(frm, foreground="#666", wraplength=420, text=(
         "Les touches vont dans une petite fenêtre en bas à droite (affichées •••) au lieu de "
         "l'application. Échap, un clic ou le retour de la souris rendent le clavier.")).grid(
-        column=0, row=8, columnspan=4, sticky="w")
+        column=0, row=10, columnspan=4, sticky="w")
 
-    ttk.Separator(frm).grid(column=0, row=9, columnspan=4, sticky="ew", pady=12)
+    ttk.Separator(frm).grid(column=0, row=11, columnspan=4, sticky="ew", pady=12)
     status = tk.StringVar(value="")
-    ttk.Label(frm, textvariable=status, wraplength=420).grid(column=0, row=10, columnspan=4, sticky="w")
+    ttk.Label(frm, textvariable=status, wraplength=420).grid(column=0, row=12, columnspan=4, sticky="w")
 
     def probe():
         status.set("Recherche de la souris…")
         root.update_idletasks()
         try:
-            status.set(lift_switch.probe())
+            status.set(lift_switch.probe(mouse_name.get().strip() or None))
         except Exception as e:
             status.set(f"Souris introuvable : {str(e).splitlines()[0]}")
 
@@ -414,6 +421,7 @@ def settings_window():
                 "target_channel": min(3, max(1, int(channel.get()))),
                 "dwell_ms": min(2000, max(50, int(dwell.get()))),
                 "capture_keyboard": bool(capture.get()),
+                "mouse_name": mouse_name.get().strip(),
             }
         except (tk.TclError, ValueError):
             status.set("Valeur invalide.")
@@ -422,7 +430,7 @@ def settings_window():
         status.set("Enregistré : le service applique les réglages dans la seconde.")
 
     btns = ttk.Frame(frm)
-    btns.grid(column=0, row=11, columnspan=4, sticky="e", pady=(12, 0))
+    btns.grid(column=0, row=13, columnspan=4, sticky="e", pady=(12, 0))
     ttk.Button(btns, text="Tester la souris", command=probe).pack(side="left", padx=4)
     ttk.Button(btns, text="Enregistrer", command=save).pack(side="left", padx=4)
     ttk.Button(btns, text="Fermer", command=root.destroy).pack(side="left", padx=4)

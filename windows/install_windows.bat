@@ -56,6 +56,7 @@ goto :install
 rem ---------------------------------------------------------------- installation
 :install
 if not exist "%DEST%" mkdir "%DEST%"
+del "%LOCALAPPDATA%\lift_switch.json" >nul 2>&1
 copy /Y "%~dp0..\lift_switch.py" "%DEST%\" >nul || goto :error
 copy /Y "%~dp0edge_switch_windows.py" "%DEST%\" >nul || goto :error
 

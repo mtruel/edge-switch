@@ -11,7 +11,6 @@ import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 const POLL_MS = 40;                 // fréquence de lecture du pointeur
 const COOLDOWN_MS = 2000;           // délai minimum entre deux bascules
 const WARP_PX = 150;                // le pointeur est écarté du bord après la bascule
-const MOUSE_DEVICE_MATCH = 'LIFT';  // morceau du nom de la souris (cat /proc/bus/input/devices)
 const MAX_DOTS = 30;
 
 export default class EdgeSwitch extends Extension {
@@ -94,9 +93,13 @@ export default class EdgeSwitch extends Extension {
     _switch(x, y) {
         const script = this.dir.get_child('lift_switch.py').get_path();
         const channel = this._settings.get_int('target-channel');
+        const name = this._settings.get_string('mouse-name').trim();
+        const argv = ['python3', script];
+        if (name)
+            argv.push('--name', name);
+        argv.push(String(channel));
         try {
-            const proc = Gio.Subprocess.new(
-                ['python3', script, String(channel)],
+            const proc = Gio.Subprocess.new(argv,
                 Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
             proc.communicate_utf8_async(null, null, (p, res) => {
                 try {
@@ -221,6 +224,7 @@ export default class EdgeSwitch extends Extension {
 
     // Sécurité indépendante des événements : appelée à chaque tick pendant la capture.
     // Si le pointeur bouge (souris revenue, ou pavé tactile), le clavier est rendu.
+    // Fonctionne avec n'importe quelle souris : aucun nom de périphérique n'est attendu.
     _watchCapture() {
         const [x, y] = global.get_pointer();
         const now = GLib.get_monotonic_time() / 1000;
@@ -250,13 +254,6 @@ export default class EdgeSwitch extends Extension {
                     this._count++;
             }
             this._showDots();
-            break;
-        }
-        case Clutter.EventType.MOTION: {
-            // Seule la souris elle-même rend le clavier (pas le pavé tactile).
-            const name = event.get_source_device()?.get_device_name() ?? '';
-            if (name.toUpperCase().includes(MOUSE_DEVICE_MATCH.toUpperCase()))
-                this._release();
             break;
         }
         case Clutter.EventType.BUTTON_PRESS:

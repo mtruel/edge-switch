@@ -1,5 +1,5 @@
 {
-  "uuid": "edge-switch@local",
+  "uuid": "edge-switch@mtruel.github.io",
   "name": "Edge Switch (Logitech)",
   "description": "Bascule la souris Logitech vers un autre PC quand le pointeur bute contre un bord de l'écran.",
   "shell-version": ["45", "46", "47", "48", "49", "50"],

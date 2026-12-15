@@ -21,6 +21,10 @@
       <default>250</default>
       <summary>Temps collé au bord avant de basculer (ms)</summary>
     </key>
+    <key name="mouse-name" type="s">
+      <default>''</default>
+      <summary>Morceau du nom de la souris (vide : première souris Logitech avec Easy-Switch)</summary>
+    </key>
     <key name="capture-keyboard" type="b">
       <default>true</default>
       <summary>Capturer la frappe quand la souris est sur l'autre PC</summary>
