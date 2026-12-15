@@ -11,25 +11,25 @@
         <choice value="bottom"/>
       </choices>
       <default>'left'</default>
-      <summary>Bord de l'écran qui envoie la souris vers l'autre PC</summary>
+      <summary>Screen edge that sends the mouse to the other computer</summary>
     </key>
     <key name="target-channel" type="i">
       <range min="1" max="3"/>
       <default>1</default>
-      <summary>Canal Easy-Switch de l'autre PC</summary>
+      <summary>Easy-Switch channel of the other computer</summary>
     </key>
     <key name="dwell-ms" type="i">
       <range min="50" max="2000"/>
       <default>250</default>
-      <summary>Temps collé au bord avant de basculer (ms)</summary>
+      <summary>Time against the edge before switching (ms)</summary>
     </key>
     <key name="mouse-name" type="s">
       <default>''</default>
-      <summary>Morceau du nom de la souris (vide : première souris Logitech avec Easy-Switch)</summary>
+      <summary>Part of the mouse name (empty: first Logitech mouse with Easy-Switch)</summary>
     </key>
     <key name="capture-keyboard" type="b">
       <default>true</default>
-      <summary>Capturer la frappe quand la souris est sur l'autre PC</summary>
+      <summary>Capture typing while the mouse is on the other computer</summary>
     </key>
   </schema>
 </schemalist>

@@ -4,13 +4,13 @@
 # requires-python = ">=3.9"
 # dependencies = ["hidapi"]
 # ///
-"""Edge Switch (Windows) : un bord de l'écran -> la souris Logitech passe sur l'autre PC.
+"""Edge Switch (Windows): a screen edge sends the Logitech mouse to the other computer.
 
-  edge_switch_windows.py              service (lancé au démarrage, sans fenêtre)
-  edge_switch_windows.py --settings   fenêtre de réglages
+  edge_switch_windows.py              background service (started at login, no window)
+  edge_switch_windows.py --settings   settings window
 
-Réglages : %LOCALAPPDATA%\\edge-switch\\config.json (relu automatiquement par le service).
-Journal  : %LOCALAPPDATA%\\edge-switch\\edge-switch.log
+Settings: %LOCALAPPDATA%\\edge-switch\\config.json (reloaded automatically by the service).
+Log     : %LOCALAPPDATA%\\edge-switch\\edge-switch.log
 """
 import ctypes
 import json
@@ -37,12 +37,12 @@ DATA_DIR = os.path.join(os.environ.get("LOCALAPPDATA", "."), "edge-switch")
 CONFIG_FILE = os.path.join(DATA_DIR, "config.json")
 DEFAULTS = {
     "edge": "right",          # left / right / top / bottom
-    "target_channel": 2,      # canal Easy-Switch de l'autre PC
-    "dwell_ms": 250,          # temps collé au bord avant de basculer
-    "capture_keyboard": True, # frappe envoyée dans une petite fenêtre quand la souris est partie
-    "mouse_name": "",         # morceau du nom de la souris ; vide = première souris Logitech avec Easy-Switch
+    "target_channel": 2,      # Easy-Switch channel of the other computer
+    "dwell_ms": 250,          # time against the edge before switching
+    "capture_keyboard": True, # typing goes to a small window while the mouse is away
+    "mouse_name": "",         # part of the mouse name; empty = first Logitech mouse with Easy-Switch
 }
-EDGES = [("left", "Gauche"), ("right", "Droite"), ("top", "Haut"), ("bottom", "Bas")]
+EDGES = [("left", "Left"), ("right", "Right"), ("top", "Top"), ("bottom", "Bottom")]
 
 os.makedirs(DATA_DIR, exist_ok=True)
 logging.basicConfig(
@@ -53,7 +53,7 @@ logging.basicConfig(
 
 user32 = ctypes.windll.user32
 try:
-    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # coordonnées physiques, même avec mise à l'échelle
+    ctypes.windll.shcore.SetProcessDpiAwareness(2)  # physical pixels, even with display scaling
 except Exception:
     user32.SetProcessDPIAware()
 
@@ -81,7 +81,7 @@ def mtime(path):
         return None
 
 
-# ---------------------------------------------------------------- écrans et pointeur
+# ---------------------------------------------------------------- monitors and pointer
 
 MONITOR_DEFAULTTONULL = 0
 MONITOR_DEFAULTTONEAREST = 2
@@ -111,13 +111,13 @@ def monitor_info(x, y, flag=MONITOR_DEFAULTTONEAREST):
 
 def cursor_pos():
     pt = wintypes.POINT()
-    if not user32.GetCursorPos(ctypes.byref(pt)):  # écran verrouillé, etc.
+    if not user32.GetCursorPos(ctypes.byref(pt)):  # locked screen, etc.
         return None
     return pt.x, pt.y
 
 
 def at_edge(x, y, edge):
-    """Vrai si le pointeur est sur le bord choisi d'un écran, sans autre écran au-delà."""
+    """True if the pointer is on the chosen edge of a monitor, with no other monitor beyond it."""
     mi = monitor_info(x, y)
     if not mi:
         return False
@@ -141,12 +141,12 @@ def inward(x, y, edge):
     }.get(edge, (x, y))
 
 
-# ---------------------------------------------------------------- capture du clavier
+# ---------------------------------------------------------------- keystroke capture
 #
-# Le clavier n'est pas désactivé : pendant la capture, chaque touche enfoncée est détournée
-# vers la petite fenêtre (un point par caractère, rien n'est enregistré). Les relâchements
-# de touches passent toujours, pour qu'aucune touche ne reste « coincée ».
-# Sécurité : si le script plante ou se bloque, Windows retire le hook et le clavier revient.
+# The keyboard is never disabled: while capturing, each key press goes to the small window
+# instead (one dot per character, nothing is stored). Key releases always pass through,
+# so no key can get "stuck".
+# Safety: if the script crashes or hangs, Windows removes the hook and the keyboard comes back.
 
 WH_KEYBOARD_LL = 13
 WM_KEYDOWN, WM_SYSKEYDOWN = 0x0100, 0x0104
@@ -175,9 +175,9 @@ user32.CallNextHookEx.restype = LRESULT
 class KeyboardCapture:
     def __init__(self):
         self.capturing = False
-        self.events = queue.Queue()  # "key", "back", "esc" -> lus par la fenêtre
+        self.events = queue.Queue()  # "key", "back", "esc" -> read by the window
         self.available = True
-        self._proc = HOOKPROC(self._hook)  # garder une référence, sinon le callback est libéré
+        self._proc = HOOKPROC(self._hook)  # keep a reference, or the callback is freed
 
     def _hook(self, code, wparam, lparam):
         if code == 0 and self.capturing and wparam in (WM_KEYDOWN, WM_SYSKEYDOWN):
@@ -189,14 +189,14 @@ class KeyboardCapture:
                 self.events.put("back")
             elif vk in PRINTABLE:
                 self.events.put("key")
-            return 1  # touche détournée vers la fenêtre de capture
+            return 1  # key sent to the capture window instead
         return user32.CallNextHookEx(None, code, wparam, lparam)
 
     def run(self):
-        """Thread dédié : le hook a besoin d'une boucle de messages."""
+        """Dedicated thread: the hook needs a message loop."""
         if not user32.SetWindowsHookExW(WH_KEYBOARD_LL, self._proc, None, 0):
             self.available = False
-            logging.warning("hook clavier refusé par Windows : capture désactivée")
+            logging.warning("keyboard hook refused by Windows: typing capture disabled")
             return
         msg = wintypes.MSG()
         while user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
@@ -205,7 +205,7 @@ class KeyboardCapture:
 
 
 class CaptureWindow:
-    """Petite fenêtre au premier plan, en bas à droite de l'écran principal."""
+    """Small always-on-top window, bottom-right of the primary monitor."""
 
     def __init__(self, root, on_close):
         self.win = tk.Toplevel(root)
@@ -215,7 +215,7 @@ class CaptureWindow:
         self.win.configure(bg="#1e1e1e", highlightthickness=1, highlightbackground="#444")
         header = tk.Frame(self.win, bg="#1e1e1e")
         header.pack(fill="x", padx=(16, 8), pady=(8, 0))
-        tk.Label(header, text="🖱  Souris sur l'autre PC : frappe capturée",
+        tk.Label(header, text="🖱  Mouse is on the other computer: typing captured",
                  fg="white", bg="#1e1e1e", font=("Segoe UI", 11, "bold")).pack(side="left")
         close = tk.Label(header, text="✕", fg="white", bg="#3a3a3a", font=("Segoe UI", 12),
                          padx=8, cursor="hand2")
@@ -223,7 +223,7 @@ class CaptureWindow:
         self.dots = tk.Label(self.win, text=" ", fg="#8ab4f8", bg="#1e1e1e",
                              font=("Consolas", 16), width=MAX_DOTS + 4, anchor="w")
         self.dots.pack(anchor="w", padx=16, pady=4)
-        tk.Label(self.win, text="Échap, clic, ✕ ou bouger la souris : rendre le clavier", fg="#999", bg="#1e1e1e",
+        tk.Label(self.win, text="Esc, click, ✕ or move the pointer to get the keyboard back", fg="#999", bg="#1e1e1e",
                  font=("Segoe UI", 9)).pack(anchor="w", padx=16, pady=(0, 12))
         for w in [self.win, header, close, *self.win.winfo_children(), *header.winfo_children()]:
             w.bind("<Button-1>", lambda _e: on_close())
@@ -254,7 +254,7 @@ class CaptureWindow:
         self.dots.config(text=("•" * min(n, MAX_DOTS) + (f" +{n - MAX_DOTS}" if n > MAX_DOTS else "")) or " ")
 
 
-# ---------------------------------------------------------------- service
+# ---------------------------------------------------------------- background service
 
 
 class Service:
@@ -267,12 +267,12 @@ class Service:
         self.capture = KeyboardCapture()
         threading.Thread(target=self.capture.run, daemon=True).start()
         self.window = CaptureWindow(self.root, self.release)
-        self.captured_at = None  # position du pointeur au début de la capture
+        self.captured_at = None  # pointer position when capture started
         self.edge_since = 0.0
         self.blocked = False
         self.cooldown_until = 0.0
         self.last_check = 0.0
-        logging.info("démarrage : %s", self.cfg)
+        logging.info("started: %s", self.cfg)
 
     def run(self):
         self.root.after(POLL_MS, self.tick)
@@ -285,7 +285,7 @@ class Service:
         self.captured_at = cursor_pos()
         self.capture.capturing = True
         self.window.show()
-        logging.info("frappe capturée")
+        logging.info("typing captured")
 
     def release(self):
         self.capture.capturing = False
@@ -293,7 +293,7 @@ class Service:
         self.captured_at = None
 
     def housekeeping(self, now):
-        """Une fois par seconde : relire les réglages, s'arrêter si le script a été mis à jour."""
+        """Once a second: reload settings, and stop if the script was updated."""
         if now - self.last_check < 1.0:
             return
         self.last_check = now
@@ -301,9 +301,9 @@ class Service:
         if stamp != self.cfg_stamp:
             self.cfg_stamp = stamp
             self.cfg = load_config()
-            logging.info("réglages relus : %s", self.cfg)
+            logging.info("settings reloaded: %s", self.cfg)
         if mtime(os.path.abspath(__file__)) != self.self_stamp:
-            logging.info("script mis à jour : arrêt (l'installeur relance la nouvelle version)")
+            logging.info("script updated: stopping (the installer starts the new version)")
             self.release()
             self.root.destroy()
 
@@ -311,7 +311,7 @@ class Service:
         try:
             self._tick()
         except Exception:
-            logging.exception("erreur : clavier rendu par sécurité")
+            logging.exception("error: keyboard released for safety")
             try:
                 self.release()
             except Exception:
@@ -335,13 +335,13 @@ class Service:
             return
         x, y = pos
         if self.capture.capturing:
-            if pos != self.captured_at:  # le pointeur a bougé : la souris est revenue
+            if pos != self.captured_at:  # the pointer moved: the mouse is back
                 self.release()
             return
 
         edge = self.cfg["edge"]
         if not at_edge(x, y, edge):
-            self.edge_since, self.blocked = 0.0, False  # réarmé dès que le pointeur quitte le bord
+            self.edge_since, self.blocked = 0.0, False  # re-armed as soon as the pointer leaves the edge
             return
         if self.blocked or now < self.cooldown_until:
             return
@@ -353,55 +353,55 @@ class Service:
         self.blocked = True
         self.cooldown_until = now + COOLDOWN_S
         try:
-            result = lift_switch.switch(int(self.cfg["target_channel"]), self.cfg["mouse_name"] or None)
+            changed, result = lift_switch.switch(int(self.cfg["target_channel"]), self.cfg["mouse_name"] or None)
         except Exception as e:
-            logging.warning("échec : %s", e)
+            logging.warning("switch failed: %s", e)
             return
         logging.info(result)
-        user32.SetCursorPos(*inward(x, y, edge))  # au retour, le pointeur n'est plus collé au bord
-        if self.cfg["capture_keyboard"] and "déjà" not in result:
+        user32.SetCursorPos(*inward(x, y, edge))  # so it is not against the edge when the mouse comes back
+        if self.cfg["capture_keyboard"] and changed:
             self.start_capture()
 
 
-# ---------------------------------------------------------------- fenêtre de réglages
+# ---------------------------------------------------------------- settings window
 
 
 def settings_window():
     cfg = load_config()
     root = tk.Tk()
-    root.title("Edge Switch : réglages")
+    root.title("Edge Switch settings")
     root.resizable(False, False)
     frm = ttk.Frame(root, padding=16)
     frm.grid()
 
-    ttk.Label(frm, text="Bascule de la souris", font=("Segoe UI", 10, "bold")).grid(column=0, row=0, columnspan=4, sticky="w")
-    ttk.Label(frm, text="Bord de l'écran :").grid(column=0, row=1, sticky="w", pady=(8, 0))
+    ttk.Label(frm, text="Mouse switching", font=("Segoe UI", 10, "bold")).grid(column=0, row=0, columnspan=4, sticky="w")
+    ttk.Label(frm, text="Screen edge:").grid(column=0, row=1, sticky="w", pady=(8, 0))
     edge = tk.StringVar(value=cfg["edge"])
     for i, (val, label) in enumerate(EDGES):
         ttk.Radiobutton(frm, text=label, value=val, variable=edge).grid(column=i, row=2, sticky="w", padx=(0, 12))
 
-    ttk.Label(frm, text="Canal de l'autre PC :").grid(column=0, row=3, sticky="w", pady=(10, 0))
+    ttk.Label(frm, text="Other computer's channel:").grid(column=0, row=3, sticky="w", pady=(10, 0))
     channel = tk.IntVar(value=cfg["target_channel"])
     ttk.Spinbox(frm, from_=1, to=3, width=5, textvariable=channel, state="readonly").grid(column=1, row=3, sticky="w", pady=(10, 0))
 
-    ttk.Label(frm, text="Délai avant bascule (ms) :").grid(column=0, row=4, sticky="w", pady=(6, 0))
+    ttk.Label(frm, text="Delay before switching (ms):").grid(column=0, row=4, sticky="w", pady=(6, 0))
     dwell = tk.IntVar(value=cfg["dwell_ms"])
     ttk.Spinbox(frm, from_=50, to=2000, increment=50, width=7, textvariable=dwell).grid(column=1, row=4, sticky="w", pady=(6, 0))
 
-    ttk.Label(frm, text="Nom de la souris :").grid(column=0, row=5, sticky="w", pady=(6, 0))
+    ttk.Label(frm, text="Mouse name:").grid(column=0, row=5, sticky="w", pady=(6, 0))
     mouse_name = tk.StringVar(value=cfg["mouse_name"])
     ttk.Entry(frm, width=24, textvariable=mouse_name).grid(column=1, row=5, columnspan=3, sticky="w", pady=(6, 0))
-    ttk.Label(frm, foreground="#666", text="Laisser vide : détection automatique.").grid(
+    ttk.Label(frm, foreground="#666", text="Leave empty to detect it automatically.").grid(
         column=1, row=6, columnspan=3, sticky="w")
 
     ttk.Separator(frm).grid(column=0, row=7, columnspan=4, sticky="ew", pady=12)
-    ttk.Label(frm, text="Clavier", font=("Segoe UI", 10, "bold")).grid(column=0, row=8, columnspan=4, sticky="w")
+    ttk.Label(frm, text="Keyboard", font=("Segoe UI", 10, "bold")).grid(column=0, row=8, columnspan=4, sticky="w")
     capture = tk.BooleanVar(value=cfg["capture_keyboard"])
-    ttk.Checkbutton(frm, text="Capturer la frappe quand la souris est sur l'autre PC", variable=capture).grid(
+    ttk.Checkbutton(frm, text="Capture typing while the mouse is on the other computer", variable=capture).grid(
         column=0, row=9, columnspan=4, sticky="w", pady=(6, 0))
     ttk.Label(frm, foreground="#666", wraplength=420, text=(
-        "Les touches vont dans une petite fenêtre en bas à droite (affichées •••) au lieu de "
-        "l'application. Échap, un clic ou le retour de la souris rendent le clavier.")).grid(
+        "Keystrokes go to a small window in the bottom-right corner (shown as •••) instead "
+        "of the app. Esc, a click or moving the pointer give the keyboard back.")).grid(
         column=0, row=10, columnspan=4, sticky="w")
 
     ttk.Separator(frm).grid(column=0, row=11, columnspan=4, sticky="ew", pady=12)
@@ -409,12 +409,12 @@ def settings_window():
     ttk.Label(frm, textvariable=status, wraplength=420).grid(column=0, row=12, columnspan=4, sticky="w")
 
     def probe():
-        status.set("Recherche de la souris…")
+        status.set("Looking for the mouse…")
         root.update_idletasks()
         try:
             status.set(lift_switch.probe(mouse_name.get().strip() or None))
         except Exception as e:
-            status.set(f"Souris introuvable : {str(e).splitlines()[0]}")
+            status.set(str(e).splitlines()[0])
 
     def save():
         try:
@@ -426,16 +426,16 @@ def settings_window():
                 "mouse_name": mouse_name.get().strip(),
             }
         except (tk.TclError, ValueError):
-            status.set("Valeur invalide.")
+            status.set("Invalid value.")
             return
         save_config(new)
-        status.set("Enregistré : le service applique les réglages dans la seconde.")
+        status.set("Saved. The service applies the settings within a second.")
 
     btns = ttk.Frame(frm)
     btns.grid(column=0, row=13, columnspan=4, sticky="e", pady=(12, 0))
-    ttk.Button(btns, text="Tester la souris", command=probe).pack(side="left", padx=4)
-    ttk.Button(btns, text="Enregistrer", command=save).pack(side="left", padx=4)
-    ttk.Button(btns, text="Fermer", command=root.destroy).pack(side="left", padx=4)
+    ttk.Button(btns, text="Test the mouse", command=probe).pack(side="left", padx=4)
+    ttk.Button(btns, text="Save", command=save).pack(side="left", padx=4)
+    ttk.Button(btns, text="Close", command=root.destroy).pack(side="left", padx=4)
     root.mainloop()
 
 
@@ -443,7 +443,7 @@ def main():
     if "--settings" in sys.argv:
         settings_window()
         return
-    # Une seule instance du service à la fois.
+    # Only one instance of the service at a time.
     kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
     kernel32.CreateMutexW(None, False, "Local\\edge-switch-logitech")
     if ctypes.get_last_error() == 183:  # ERROR_ALREADY_EXISTS

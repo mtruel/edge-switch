@@ -1,8 +1,9 @@
 {
   "uuid": "edge-switch@mtruel.github.io",
-  "name": "Edge Switch (Logitech)",
-  "description": "Bascule la souris Logitech vers un autre PC quand le pointeur bute contre un bord de l'écran.",
-  "shell-version": ["45", "46", "47", "48", "49", "50"],
+  "name": "Edge Switch",
+  "description": "Switch a Logitech Easy-Switch mouse to another computer by pushing the pointer against a screen edge, like Logitech Flow.\n\nThe mouse changes its own Easy-Switch channel, so nothing needs to run on the network. Optionally, while the mouse is away, typing goes to a small panel (shown as dots) instead of the current app, so you don't type into the wrong computer. Nothing is recorded.\n\nRequires access to the mouse's hidraw device: install Solaar, or add the udev rule from the README. A companion script for Windows is in the repository.",
+  "shell-version": ["50"],
+  "url": "https://github.com/mtruel/edge-switch",
   "settings-schema": "org.gnome.shell.extensions.edge-switch",
-  "version": 2
+  "version-name": "1.0"
 }

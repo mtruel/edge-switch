@@ -1,26 +1,31 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Mathias Truel
-// Edge Switch : un bord de l'écran -> la souris Logitech passe sur un autre canal Easy-Switch.
-// Réglages (bord, canal, délai, capture du clavier) : prefs.js.
+//
+// Edge Switch: push the pointer against a screen edge and the Logitech mouse switches to
+// another Easy-Switch channel (another computer). Settings are in prefs.js.
+
 import GLib from 'gi://GLib';
-import Gio from 'gi://Gio';
 import Clutter from 'gi://Clutter';
 import St from 'gi://St';
 import Shell from 'gi://Shell';
 import {Extension} from 'resource:///org/gnome/shell/extensions/extension.js';
 import * as Main from 'resource:///org/gnome/shell/ui/main.js';
 
-const POLL_MS = 40;                 // fréquence de lecture du pointeur
-const COOLDOWN_MS = 2000;           // délai minimum entre deux bascules
-const WARP_PX = 150;                // le pointeur est écarté du bord après la bascule
+import * as Hidpp from './hidpp.js';
+
+const POLL_MS = 40;             // how often the pointer position is read
+const COOLDOWN_MS = 2000;       // minimum time between two switches
+const WARP_PX = 150;            // the pointer is moved away from the edge after a switch
+const NOTIFY_EVERY_MS = 60000;  // at most one error notification per minute
 const MAX_DOTS = 30;
 
-export default class EdgeSwitch extends Extension {
+export default class EdgeSwitchExtension extends Extension {
     enable() {
         this._settings = this.getSettings();
         this._edgeSince = 0;
         this._blocked = false;
         this._cooldownUntil = 0;
+        this._lastNotify = 0;
         this._timer = GLib.timeout_add(GLib.PRIORITY_DEFAULT, POLL_MS, () => {
             this._tick();
             return GLib.SOURCE_CONTINUE;
@@ -35,9 +40,9 @@ export default class EdgeSwitch extends Extension {
         this._settings = null;
     }
 
-    // ------------------------------------------------------------------ détection du bord
+    // ------------------------------------------------------------------ edge detection
 
-    // Vrai si le pointeur est sur le bord choisi d'un écran, sans autre écran au-delà.
+    // True if the pointer is on the chosen edge of a monitor, with no other monitor beyond it.
     _atEdge(x, y) {
         const mons = Main.layoutManager.monitors;
         const inX = m => x >= m.x && x < m.x + m.width;
@@ -76,7 +81,7 @@ export default class EdgeSwitch extends Extension {
         const now = GLib.get_monotonic_time() / 1000;
         if (!this._atEdge(x, y)) {
             this._edgeSince = 0;
-            this._blocked = false;  // réarmé dès que le pointeur quitte le bord
+            this._blocked = false;  // re-armed as soon as the pointer leaves the edge
             return;
         }
         if (this._blocked || now < this._cooldownUntil)
@@ -89,81 +94,71 @@ export default class EdgeSwitch extends Extension {
             return;
         this._blocked = true;
         this._cooldownUntil = now + COOLDOWN_MS;
-        this._switch(x, y);
+        this._switch(x, y).catch(e => this._reportError(e));
     }
 
-    _switch(x, y) {
-        const script = this.dir.get_child('lift_switch.py').get_path();
+    async _switch(x, y) {
         const channel = this._settings.get_int('target-channel');
-        const name = this._settings.get_string('mouse-name').trim();
-        const argv = ['python3', script];
-        if (name)
-            argv.push('--name', name);
-        argv.push(String(channel));
-        try {
-            const proc = Gio.Subprocess.new(argv,
-                Gio.SubprocessFlags.STDOUT_PIPE | Gio.SubprocessFlags.STDERR_MERGE);
-            proc.communicate_utf8_async(null, null, (p, res) => {
-                try {
-                    const [, out] = p.communicate_utf8_finish(res);
-                    if (!p.get_successful()) {
-                        console.warn(`[edge-switch] échec : ${out.trim()}`);
-                        return;
-                    }
-                    console.log(`[edge-switch] ${out.trim()}`);
-                    this._warp(...this._inward(x, y));
-                    if (this._settings?.get_boolean('capture-keyboard') && !out.includes('déjà'))
-                        this._capture();
-                } catch (e) {
-                    console.error(`[edge-switch] ${e}`);
-                }
-            });
-        } catch (e) {
-            console.error(`[edge-switch] ${e}`);
-        }
+        const name = this._settings.get_string('mouse-name');
+        const result = await Hidpp.switchChannel(channel, name);
+        if (!this._settings || !result.changed)  // disabled meanwhile, or already there
+            return;
+        this._warp(...this._inward(x, y));
+        if (this._settings.get_boolean('capture-keyboard'))
+            this._capture();
     }
 
-    // Écarte le pointeur du bord, pour qu'au retour de la souris il ne soit pas déjà collé.
+    _reportError(e) {
+        console.warn(`Edge Switch: ${e.message}`);
+        const now = GLib.get_monotonic_time() / 1000;
+        if (!this._settings || now - this._lastNotify < NOTIFY_EVERY_MS)
+            return;
+        this._lastNotify = now;
+        try {
+            Main.notify('Edge Switch: could not switch the mouse', e.message.split('\n')[0]);
+        } catch {}
+    }
+
+    // Move the pointer away from the edge, so it isn't already there when the mouse comes back.
     _warp(x, y) {
         try {
             const seat = global.backend?.get_default_seat?.() ??
                 Clutter.get_default_backend().get_default_seat();
             seat.warp_pointer(x, y);
         } catch (e) {
-            console.warn(`[edge-switch] warp impossible : ${e}`);
+            console.warn(`Edge Switch: cannot move the pointer: ${e.message}`);
         }
     }
 
-    // ------------------------------------------------------------------ capture de la frappe
+    // ------------------------------------------------------------------ keystroke capture
     //
-    // Le clavier n'est pas désactivé : la frappe va dans une petite fenêtre en bas à droite,
-    // qui n'affiche qu'un point par caractère. Rien n'est enregistré, seul le nombre est compté.
-    // Échap, un clic, ou un mouvement de la souris revenue rendent le clavier aux applications.
+    // The keyboard is never disabled: keystrokes go to a small panel in the bottom-right
+    // corner, which shows one dot per character. Nothing is stored, only a count is kept.
+    // Esc, a click, the ✕ button or any pointer movement give the keyboard back.
 
     _capture() {
         if (this._panel)
             return;
-        // Tout est fait sous try/catch : en cas d'erreur, le clavier est rendu aussitôt.
+        // On any error, the keyboard is given back at once.
         try {
             this._buildPanel();
             this._grab = Main.pushModal(this._panel, {actionMode: Shell.ActionMode.NONE});
-            // Branché juste après la prise du clavier, avant tout ce qui pourrait échouer.
+            // Connected right after taking the keyboard, before anything else can fail.
             this._panel.connect('captured-event', (_actor, event) => {
                 try {
                     return this._onCapturedEvent(event);
                 } catch (e) {
-                    console.error(`[edge-switch] ${e}`);
+                    console.error(`Edge Switch: ${e.message}`);
                     this._release();
                     return Clutter.EVENT_PROPAGATE;
                 }
             });
             this._panel.grab_key_focus();
-            // Point de référence pour détecter le retour de la souris (voir _watchCapture).
+            // Reference point used to detect that the mouse is back (see _watchCapture).
             this._capturedAt = null;
             this._captureStart = GLib.get_monotonic_time() / 1000;
-            console.log('[edge-switch] frappe capturée');
         } catch (e) {
-            console.error(`[edge-switch] capture impossible, clavier rendu : ${e}`);
+            console.error(`Edge Switch: cannot capture keystrokes, keyboard released: ${e.message}`);
             this._release();
         }
     }
@@ -181,10 +176,10 @@ export default class EdgeSwitch extends Extension {
             panel.vertical = true;
         this._panel = panel;
 
-        // Titre + croix de fermeture
+        // Title and close button
         const header = new St.BoxLayout();
         header.add_child(new St.Label({
-            text: '🖱  Souris sur l\'autre PC : frappe capturée',
+            text: '🖱  Mouse is on the other computer: typing captured',
             style: 'color: white; font-weight: bold; font-size: 11pt;',
             y_align: Clutter.ActorAlign.CENTER,
             x_expand: true,
@@ -205,7 +200,7 @@ export default class EdgeSwitch extends Extension {
         });
         panel.add_child(this._dots);
         panel.add_child(new St.Label({
-            text: 'Échap, clic, ✕ ou bouger la souris : rendre le clavier',
+            text: 'Esc, click, ✕ or move the pointer to get the keyboard back',
             style: 'color: rgba(255,255,255,0.6); font-size: 9pt;',
         }));
 
@@ -224,13 +219,12 @@ export default class EdgeSwitch extends Extension {
         this._count = 0;
     }
 
-    // Sécurité indépendante des événements : appelée à chaque tick pendant la capture.
-    // Si le pointeur bouge (souris revenue, ou pavé tactile), le clavier est rendu.
-    // Fonctionne avec n'importe quelle souris : aucun nom de périphérique n'est attendu.
+    // Safety net that doesn't rely on events, called on every tick while capturing:
+    // if the pointer moves (mouse back, or touchpad), the keyboard is given back.
     _watchCapture() {
         const [x, y] = global.get_pointer();
         const now = GLib.get_monotonic_time() / 1000;
-        // Les 400 premières ms : on laisse le décalage du pointeur (warp) se terminer.
+        // First 400 ms: let the pointer move away from the edge (warp) settle.
         if (now - this._captureStart < 400 || !this._capturedAt) {
             this._capturedAt = [x, y];
             return;
@@ -251,7 +245,7 @@ export default class EdgeSwitch extends Extension {
                 this._count = Math.max(0, this._count - 1);
             } else {
                 const u = event.get_key_unicode();
-                const code = typeof u === 'string' ? (u.codePointAt(0) ?? 0) : u;
+                const code = typeof u === 'string' ? u.codePointAt(0) ?? 0 : u;
                 if (code >= 32)
                     this._count++;
             }
@@ -285,14 +279,12 @@ export default class EdgeSwitch extends Extension {
             if (grab)
                 Main.popModal(grab);
         } catch (e) {
-            console.error(`[edge-switch] popModal : ${e}`);
+            console.error(`Edge Switch: popModal: ${e.message}`);
         }
         try {
             panel?.destroy();
         } catch (e) {
-            console.error(`[edge-switch] ${e}`);
+            console.error(`Edge Switch: ${e.message}`);
         }
-        if (grab)
-            console.log('[edge-switch] clavier rendu');
     }
 }
